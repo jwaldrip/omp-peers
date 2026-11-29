@@ -19,7 +19,7 @@ function optionsFromArgs(): Options {
   const options: Options = {
     extensionPath: path.resolve(import.meta.dir, "../src/index.ts"),
     ompBinary: Bun.which("omp") ?? "omp",
-    model: "openai-codex/gpt-6-luna",
+    model: "openai-codex/gpt-6.1-terra",
     verbose: false,
   };
   const args = process.argv.slice(2);

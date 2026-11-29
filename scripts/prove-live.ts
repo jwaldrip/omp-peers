@@ -120,7 +120,7 @@ interface CliOptions {
 function parseCliArgs(): CliOptions {
 	const args = process.argv.slice(2);
 	const options: CliOptions = {
-		model: "openai-codex/gpt-6-luna",
+		model: "openai-codex/gpt-6.1-terra",
 		ompBinary: Bun.which("omp") ?? "omp",
 		selfTest: false,
 		verbose: false,
@@ -169,6 +169,7 @@ export class OmpRpcSession {
 	readonly peersDir: string;
 	readonly configPath: string;
 	readonly verbose: boolean;
+	readonly sender: boolean;
 
 	proc?: ChildProcess;
 	sessionId: string = "";
@@ -192,6 +193,7 @@ export class OmpRpcSession {
 		peersDir: string;
 		configPath: string;
 		verbose: boolean;
+		sender?: boolean;
 	}) {
 		this.label = opts.label;
 		this.cwd = opts.cwd;
@@ -202,6 +204,7 @@ export class OmpRpcSession {
 		this.peersDir = opts.peersDir;
 		this.configPath = opts.configPath;
 		this.verbose = opts.verbose;
+		this.sender = opts.sender === true;
 	}
 
 	get id8(): string {
@@ -221,9 +224,10 @@ export class OmpRpcSession {
 			"--mode=rpc",
 			"--no-extensions",
 			...(this.extensionPath ? ["-e", this.extensionPath] : []),
-			// The scenarios observe direct send_pi_message calls. With eval available, models on
-			// OMP 19 route the send through eval's tool.* bindings, which delivers but hides the call.
-			...(this.extensionPath ? ["--tools=bash,list_pi,send_pi_message"] : []),
+			// The scenarios observe direct send_pi_message calls. OMP 19 models otherwise route the
+			// send through eval's tool.* bindings or bash tool commands, which deliver but hide the
+			// call, so senders get only the peer tools and recipients only add bash for their sleeps.
+			...(this.extensionPath ? [`--tools=${this.sender ? "list_pi,send_pi_message" : "bash,list_pi,send_pi_message"}`] : []),
 			`--session-dir=${this.sessionDir}`,
 			`--cwd=${this.cwd}`,
 			"--approval-mode=yolo",
@@ -428,7 +432,7 @@ export class OmpRpcSession {
 		return promise;
 	}
 
-	async waitForToolStart(toolName: string, timeoutMs = 60000, sinceIndex = 0): Promise<RpcEventFrame> {
+	waitForToolStart(toolName: string, timeoutMs = 60000, sinceIndex = 0): Promise<RpcEventFrame> {
 		return this.waitForEvent(
 			e => e.type === "tool_execution_start" && e.toolName === toolName,
 			timeoutMs,
@@ -436,7 +440,7 @@ export class OmpRpcSession {
 		);
 	}
 
-	async waitForToolEnd(toolName: string, timeoutMs = 60000, sinceIndex = 0): Promise<RpcEventFrame> {
+	waitForToolEnd(toolName: string, timeoutMs = 60000, sinceIndex = 0): Promise<RpcEventFrame> {
 		return this.waitForEvent(
 			e => e.type === "tool_execution_end" && e.toolName === toolName,
 			timeoutMs,
@@ -444,7 +448,7 @@ export class OmpRpcSession {
 		);
 	}
 
-	async waitForPeerMessage(nonce: string, timeoutMs = 60000, sinceIndex = 0): Promise<RpcEventFrame> {
+	waitForPeerMessage(nonce: string, timeoutMs = 60000, sinceIndex = 0): Promise<RpcEventFrame> {
 		return this.waitForEvent(e => {
 			if (e.type === "message_end" && e.message?.customType === "peer-message") {
 				const content = typeof e.message.content === "string"
@@ -456,7 +460,7 @@ export class OmpRpcSession {
 		}, timeoutMs, sinceIndex);
 	}
 
-	async waitForAgentEnd(timeoutMs = 90000, sinceIndex = 0): Promise<RpcEventFrame> {
+	waitForAgentEnd(timeoutMs = 90000, sinceIndex = 0): Promise<RpcEventFrame> {
 		return this.waitForEvent(e => e.type === "agent_end", timeoutMs, sinceIndex);
 	}
 
@@ -568,6 +572,7 @@ export class ProofEnvironment {
 		ompBinary: string;
 		model: string;
 		verbose: boolean;
+		sender?: boolean;
 		resumeSessionId?: string;
 	}): Promise<OmpRpcSession> {
 		const cwd = opts.cwd || this.createSessionCwd(opts.label);
@@ -581,6 +586,7 @@ export class ProofEnvironment {
 			peersDir: this.peersDir,
 			configPath: this.configPath,
 			verbose: opts.verbose,
+			sender: opts.sender,
 		});
 
 		this.activeSessions.push(session);
@@ -688,6 +694,7 @@ async function runScenarioA(env: ProofEnvironment, opts: CliOptions): Promise<Sc
 			ompBinary: opts.ompBinary,
 			model: opts.model,
 			verbose: opts.verbose,
+			sender: true,
 		});
 
 		const nonce = `NONCE_${randomUUID().slice(0, 8)}`;
@@ -761,6 +768,7 @@ async function runScenarioB(env: ProofEnvironment, opts: CliOptions): Promise<Sc
 			ompBinary: opts.ompBinary,
 			model: opts.model,
 			verbose: opts.verbose,
+			sender: true,
 		});
 
 		const nonce = `NONCE_BUSY_${randomUUID().slice(0, 8)}`;
@@ -840,6 +848,7 @@ async function runScenarioC(env: ProofEnvironment, opts: CliOptions): Promise<Sc
 			ompBinary: opts.ompBinary,
 			model: opts.model,
 			verbose: opts.verbose,
+			sender: true,
 		});
 
 		const nonce1 = `NONCE_ABORT1_${randomUUID().slice(0, 8)}`;
@@ -1010,6 +1019,7 @@ async function runScenarioD(env: ProofEnvironment, opts: CliOptions): Promise<Sc
 			ompBinary: opts.ompBinary,
 			model: opts.model,
 			verbose: opts.verbose,
+			sender: true,
 		});
 
 		const bSessionId = sessionB.sessionId;
@@ -1067,13 +1077,24 @@ async function runScenarioD(env: ProofEnvironment, opts: CliOptions): Promise<Sc
 		// Fresh process: the extension can deliver and start the turn before createSession returns,
 		// so scan from the first event rather than from a checkpoint taken afterwards.
 		const cpResumed = 0;
-		await resumedB.waitForPeerMessage(nonce3, 60000, cpResumed);
-		// The installed startup path can emit turn_start without an agent_start frame.
-		// Require observed turn activity, the actual peer message, and its disk receipt.
-		await resumedB.waitForEvent(e => e.type === "agent_start" || e.type === "turn_start", 60000, cpResumed);
-		await confirmDiskReceipt(env, sessionA, resumedB, toolResult?.details?.messageId);
+		// With the global extension set loaded (installed-entry.sh), startup is slow enough that the
+		// wake can happen before RPC streams events: the peer message's message_end and the run's
+		// start frames never appear, though the transcript has both. So the stream is not required
+		// to show the message. The persisted entry with the nonce and its disk receipt prove delivery;
+		// any run frame proves the wake, since the driver never prompts this process.
+		const streamed = resumedB.waitForPeerMessage(nonce3, 60000, cpResumed).then(() => true, () => false);
+		await resumedB.waitForEvent(e => e.type === "agent_start" || e.type === "turn_start" || e.type === "agent_end", 60000, cpResumed);
+		const messageId = toolResult?.details?.messageId;
+		await confirmDiskReceipt(env, sessionA, resumedB, messageId);
+		const persistedNonce = resumedB.readSessionEntries().some((entry) => {
+			const details = entry.details as Record<string, unknown> | undefined;
+			const content = typeof entry.content === "string" ? entry.content : JSON.stringify(entry.content ?? "");
+			return entry.type === "custom_message" && details?.peerMessageId === messageId && content.includes(nonce3);
+		});
+		if (!persistedNonce) throw new Error(`Resumed B's transcript lacks ${nonce3}`);
+		const seen = await Promise.race([streamed, delay(1000).then(() => false)]);
 
-		const evidence = `A status=queued_offline; message persisted in inbox; resumed B delivered ${nonce3} and started turn`;
+		const evidence = `A status=queued_offline; message persisted in inbox; resumed B persisted ${nonce3} and ran a turn (message ${seen ? "also streamed" : "not streamed, confirmed on disk"})`;
 		console.log(`[Scenario D] PASS: ${evidence}`);
 
 		await Promise.allSettled([sessionA.waitForAgentEnd(60000, cpA), resumedB.waitForAgentEnd(60000, cpResumed)]);
@@ -1120,6 +1141,7 @@ async function runScenarioE(env: ProofEnvironment, opts: CliOptions): Promise<Sc
 			ompBinary: opts.ompBinary,
 			model: opts.model,
 			verbose: opts.verbose,
+			sender: true,
 		});
 
 		const sharedTitle = "SharedWorker";
@@ -1132,20 +1154,19 @@ async function runScenarioE(env: ProofEnvironment, opts: CliOptions): Promise<Sc
 		const b1RegPath = path.join(env.peersDir, "registry", `${b1.sessionId}.json`);
 		const b2RegPath = path.join(env.peersDir, "registry", `${b2.sessionId}.json`);
 		const registryDeadline = Date.now() + 15000;
-		while (Date.now() < registryDeadline) {
-			let b1Ok = false;
-			let b2Ok = false;
+		const readRegisteredName = (regPath: string): string | undefined => {
+			let parsed: unknown;
 			try {
-				if (fs.existsSync(b1RegPath)) {
-					const d1 = JSON.parse(fs.readFileSync(b1RegPath, "utf8")) as { name?: string };
-					if (d1.name === sharedTitle) b1Ok = true;
-				}
-				if (fs.existsSync(b2RegPath)) {
-					const d2 = JSON.parse(fs.readFileSync(b2RegPath, "utf8")) as { name?: string };
-					if (d2.name === sharedTitle) b2Ok = true;
-				}
-			} catch {}
-			if (b1Ok && b2Ok) break;
+				parsed = JSON.parse(fs.readFileSync(regPath, "utf8"));
+			} catch {
+				return undefined;
+			}
+			return parsed && typeof parsed === "object" && "name" in parsed && typeof parsed.name === "string" ? parsed.name : undefined;
+		};
+		while (readRegisteredName(b1RegPath) !== sharedTitle || readRegisteredName(b2RegPath) !== sharedTitle) {
+			if (Date.now() >= registryDeadline) {
+				throw new Error(`Registry names never converged on "${sharedTitle}": B1=${JSON.stringify(readRegisteredName(b1RegPath))}, B2=${JSON.stringify(readRegisteredName(b2RegPath))}`);
+			}
 			await delay(250);
 		}
 
@@ -1161,14 +1182,17 @@ async function runScenarioE(env: ProofEnvironment, opts: CliOptions): Promise<Sc
 		console.log(`[Scenario E] Testing ambiguous target "${sharedTitle}"...`);
 		let cpA = sessionA.markEventCheckpoint();
 		let aToolEndPromise = sessionA.waitForToolEnd("send_pi_message", 60000, cpA);
-		await sessionA.prompt(`Call tool send_pi_message immediately with {"target": "${sharedTitle}", "message": "hello shared"}. Do not call any other tool.`);
+		// Models that already know the peer list tend to "fix" the target to an exact ref, which skips
+		// the resolver path under test. Ask for the literal string.
+		await sessionA.prompt(`Call tool send_pi_message immediately with {"target": "${sharedTitle}", "message": "hello shared"}. Pass the target exactly as written, "${sharedTitle}", with no reference in brackets, even if you know which session it means; this tests the ambiguity error. Do not call any other tool.`);
 
 		let aToolEnd = await aToolEndPromise;
 		let text = JSON.stringify(aToolEnd.result?.content || "");
 		console.log(`[Scenario E] Ambiguous result content: ${text}`);
 
 		if (!text.toLowerCase().includes("ambiguous") || !text.includes(b1.ref) || !text.includes(b2.ref)) {
-			throw new Error(`Expected ambiguous error listing both ${b1Ref} and ${b2Ref}, got: ${text}`);
+			const call = sessionA.events.slice(cpA).find(e => e.type === "tool_execution_start" && e.toolName === "send_pi_message");
+			throw new Error(`Expected ambiguous error listing both ${b1Ref} and ${b2Ref}, got: ${text} (call args: ${JSON.stringify(call?.args)})`);
 		}
 		console.log(`[Scenario E] Verified ambiguous error listing both distinct candidate refs.`);
 		await sessionA.waitForAgentEnd(60000, cpA);
