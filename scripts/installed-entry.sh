@@ -10,4 +10,5 @@ while (( $# )); do
     *) args+=("$1"); shift ;;
   esac
 done
-exec /opt/homebrew/bin/omp "${args[@]}"
+# OMP_PEERS_OMP picks the binary; otherwise the omp on PATH, the one new sessions run.
+exec "${OMP_PEERS_OMP:-omp}" "${args[@]}"

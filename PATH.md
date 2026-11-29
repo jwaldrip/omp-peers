@@ -9,7 +9,7 @@ bun run typecheck
 bun scripts/prove-live.ts --extension ./src/index.ts
 ```
 
-The live command uses `/opt/homebrew/bin/omp` 18.11.0 and `google-antigravity/gemini-3.8-flash` by default. Override with `--omp /path/to/omp` and `--model provider/model`. It needs working model credentials; Bun 1.3+ runs the driver. Omitting `--extension` uses this repository's `src/index.ts`.
+The live command uses the `omp` on `PATH` and `openai-codex/gpt-6-luna` by default. Override with `--omp /path/to/omp` and `--model provider/model`. It needs working model credentials; Bun 1.3+ runs the driver. Omitting `--extension` uses this repository's `src/index.ts`.
 
 The driver creates isolated mailbox/session directories and loads only the specified extension. Each scenario must print `PASS`, the final line must be `ALL SCENARIOS PASSED.`, and the command must exit 0:
 
@@ -29,7 +29,7 @@ After installing the plugin (`omp plugin install "omp-peers@github:jwaldrip/omp-
 bun scripts/prove-live.ts --omp ./scripts/installed-entry.sh --extension ./src/index.ts
 ```
 
-The entrypoint removes the driver's explicit-extension flags and executes the installed `/opt/homebrew/bin/omp`. This checks what a newly started session discovers from the global plugin installation.
+The entrypoint removes the driver's explicit-extension flags and executes the `omp` on `PATH`, or `$OMP_PEERS_OMP` when set. This checks what a newly started session discovers from the global plugin installation.
 
 For same-process switching and restart suppression of already-recorded messages:
 

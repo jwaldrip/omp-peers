@@ -143,6 +143,12 @@ class StatefulProvider implements AutocompleteProvider {
     this.#record("shouldTriggerFileCompletion", args);
     return true;
   }
+
+  // OMP 19 added this hook; 18.11's AutocompleteProvider type does not declare it.
+  trySyncModelMentionCompletion(...args: [string[], number, number]) {
+    this.#record("trySyncModelMentionCompletion", args);
+    return { kind: "unhandled" as const };
+  }
 }
 
 describe("peer renderer", () => {
@@ -213,7 +219,7 @@ describe("peer renderer", () => {
 });
 
 describe("peer autocomplete", () => {
-  it("forwards cancellation, partial callbacks, optional hooks and their receiver", async () => {
+  it("forwards cancellation, partial callbacks, optional hooks (including newer hosts' hooks) and their receiver", async () => {
     const base = new StatefulProvider();
     const wrapped = wrapProvider(base);
     const lines = ["@Ma"];
@@ -230,12 +236,14 @@ describe("peer autocomplete", () => {
     expect(wrapped.trySyncInlineReplace?.("READ")).toEqual({ replaceLen: 3, insert: "base" });
     expect(await wrapped.getForceFileSuggestions?.(lines, 0, 3, signal)).toBe(base.suggestions);
     expect(wrapped.shouldTriggerFileCompletion?.(lines, 0, 3)).toBe(true);
+    expect((wrapped as unknown as StatefulProvider).trySyncModelMentionCompletion(lines, 0, 3)).toEqual({ kind: "unhandled" });
     expect(base.calls.slice(1)).toEqual([
       { method: "base.getInlineHint", args: [lines, 0, 3] },
       { method: "base.trySyncSlashCompletion", args: ["/sta"] },
       { method: "base.trySyncInlineReplace", args: ["READ"] },
       { method: "base.getForceFileSuggestions", args: [lines, 0, 3, signal] },
       { method: "base.shouldTriggerFileCompletion", args: [lines, 0, 3] },
+      { method: "base.trySyncModelMentionCompletion", args: [lines, 0, 3] },
     ]);
   });
 

@@ -3,7 +3,7 @@
  * Live two-process proof harness for omp-peers.
  *
  * Exercises the native OMP peer messaging extension across two live
- * /opt/homebrew/bin/omp 18.11.0 sessions in RPC mode.
+ * sessions of the omp on PATH (or --omp) in RPC mode.
  *
  * Scenarios:
  *   a. idle wake: A sends to B; B emits peer-message message_end & starts turn; A status=delivered
@@ -120,8 +120,8 @@ interface CliOptions {
 function parseCliArgs(): CliOptions {
 	const args = process.argv.slice(2);
 	const options: CliOptions = {
-		model: "google-antigravity/gemini-3.8-flash",
-		ompBinary: "/opt/homebrew/bin/omp",
+		model: "openai-codex/gpt-6-luna",
+		ompBinary: Bun.which("omp") ?? "omp",
 		selfTest: false,
 		verbose: false,
 	};
@@ -221,6 +221,9 @@ export class OmpRpcSession {
 			"--mode=rpc",
 			"--no-extensions",
 			...(this.extensionPath ? ["-e", this.extensionPath] : []),
+			// The scenarios observe direct send_pi_message calls. With eval available, models on
+			// OMP 19 route the send through eval's tool.* bindings, which delivers but hides the call.
+			...(this.extensionPath ? ["--tools=bash,list_pi,send_pi_message"] : []),
 			`--session-dir=${this.sessionDir}`,
 			`--cwd=${this.cwd}`,
 			"--approval-mode=yolo",
@@ -419,6 +422,9 @@ export class OmpRpcSession {
 		const waiter: EventWaiter = { predicate, resolve, reject, timer };
 		this.eventWaiters.add(waiter);
 
+		// Scenarios arm waiters before acting; when an earlier step fails, a waiter nobody awaits
+		// times out later. Observe that rejection here so it cannot crash the remaining scenarios.
+		promise.catch(() => {});
 		return promise;
 	}
 
