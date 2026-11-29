@@ -9,7 +9,7 @@ bun run typecheck
 bun scripts/prove-live.ts --extension ./src/index.ts
 ```
 
-The live command uses the `omp` on `PATH` and `openai-codex/gpt-6-luna` by default. Override with `--omp /path/to/omp` and `--model provider/model`. It needs working model credentials; Bun 1.3+ runs the driver. Omitting `--extension` uses this repository's `src/index.ts`.
+The live command uses the `omp` on `PATH` and `openai-codex/gpt-6.1-terra` by default. Override with `--omp /path/to/omp` and `--model provider/model`. It needs working model credentials; Bun 1.3+ runs the driver. Omitting `--extension` uses this repository's `src/index.ts`. Smaller models at `--thinking=minimal` intermittently skip or rewrite the requested tool call, which shows up as a sender timeout rather than an extension failure.
 
 The driver creates isolated mailbox/session directories and loads only the specified extension. Each scenario must print `PASS`, the final line must be `ALL SCENARIOS PASSED.`, and the command must exit 0:
 
