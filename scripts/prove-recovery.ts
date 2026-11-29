@@ -18,8 +18,8 @@ interface RecordedDelivery { sessionId: string; sessionFile: string; envelope: P
 function optionsFromArgs(): Options {
   const options: Options = {
     extensionPath: path.resolve(import.meta.dir, "../src/index.ts"),
-    ompBinary: "/opt/homebrew/bin/omp",
-    model: "google-antigravity/gemini-3.8-flash",
+    ompBinary: Bun.which("omp") ?? "omp",
+    model: "openai-codex/gpt-6-luna",
     verbose: false,
   };
   const args = process.argv.slice(2);
