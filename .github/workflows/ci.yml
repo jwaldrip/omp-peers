@@ -16,6 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      # No cloud trust for this repository was found in its workflows.
       id-token: write
     steps:
       - name: Checkout repository
