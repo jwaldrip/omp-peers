@@ -5,10 +5,19 @@ on:
     branches: ["main", "feat/**"]
   pull_request:
     branches: ["main"]
+  schedule:
+    - cron: "17 4 * * *"
+
+env:
+  STOOP_FULL: ${{ github.event_name == 'schedule' && '1' || '0' }}
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # No cloud trust for this repository was found in its workflows.
+      id-token: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -18,11 +27,18 @@ jobs:
         with:
           bun-version: latest
 
+      # Installation populates dependencies needed by later steps.
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - uses: jwaldrip/stoop@3ee92eb59799621effc4717461ef85944ed4af78 # v0.17.0
+        with:
+          scope: test
+
       - name: Run unit tests
         run: bun test
+        shell: stoop sh {0}
 
       - name: Run typecheck
         run: bun run typecheck
+        shell: stoop sh {0}
