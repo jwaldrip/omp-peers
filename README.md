@@ -1,5 +1,7 @@
 # omp-peers
 
+[![Net CI time saved in this repository over the last 30 days](https://metrics.stoop.build/b/jcdiadvofalpixmvpyvplkyafz.svg)](https://stoop.build/docs/privacy.html#totals)
+
 Native cross-session messaging for [oh-my-pi](https://github.com/can1357/oh-my-pi), using a filesystem mailbox on one machine. Busy peers can receive messages; interrupted turns do not leave reception disabled.
 
 ## Install
